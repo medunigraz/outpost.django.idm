@@ -114,6 +114,9 @@ class HookAccountView(APIView):
 
     def post(self, request, **kwargs):
         username = request.data.get("username")
-        logger.debug(f"Triggering signal for updated user {username}")
-        account_updated.send(sender=self.__class__, username=username)
+        usergroup = request.data.get("usergroup")
+        logger.debug(f"Triggering signal for updated user {username} ({usergroup})")
+        account_updated.send(
+            sender=self.__class__, username=username, usergroup=usergroup
+        )
         return Response(status=200)

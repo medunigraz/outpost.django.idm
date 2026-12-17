@@ -1,6 +1,9 @@
 import logging
+import operator
 import textwrap
 from collections import defaultdict, namedtuple
+from functools import reduce
+from importlib.metadata import entry_points
 
 import ldap3
 from celery import shared_task
@@ -296,6 +299,73 @@ class IDMTasks:
                     logger.error(
                         f"Could not delete LDAP group {dn} on {target}: {result}"
                     )
+
+    @shared_task(bind=True, ignore_result=False, name=f"{__name__}.IDM:user")
+    def user(task, username, usergroup, dry_run=False):
+        from . import models
+
+        plugins = entry_points(group="outpost.django.idm.LDAPUser")
+
+        logger.debug(f"Synchronizing user {username} ({usergroup})")
+
+        for target in models.LDAPTarget.objects.filter(enabled=True):
+            attributes = reduce(
+                operator.ior,
+                (p.load()(target, username, usergroup) or {} for p in plugins),
+                {},
+            )
+
+            if not attributes:
+                logger.debug(
+                    f"Plugins returned no attributes for {username} ({usergroup}) on {target}"
+                )
+                continue
+
+            logger.debug(f"Connection to {target}")
+
+            ldap = ldap3.Connection(
+                ldap3.Server(target.url, get_info=ldap3.ALL),
+                target.username,
+                target.password,
+                auto_bind=True,
+                auto_range=True,
+                client_strategy=ldap3.SAFE_SYNC,
+            )
+
+            logger.debug(f"Searching for existing user {ldap}")
+
+            result = Result(
+                *ldap.search(
+                    search_base=target.user_base,
+                    search_filter=f"(&(objectClass=person)(cn={username}))",
+                    search_scope=ldap3.SUBTREE,
+                    attributes=attributes.keys(),
+                )
+            )
+
+            if not result.success:
+                logger.warning(f"Could not find entry for user {username}")
+                raise task.retry()
+
+            dn = entry.get("dn")
+
+            for entry in result.entries:
+                if attributes == entry.get("attributes"):
+                    logger.debug(
+                        f"User {dn} already has the required attribute values set"
+                    )
+                    continue
+
+                logger.info(f"Updating attributes for {dn}")
+                if not dry_run:
+                    modified = ldap.modify(
+                        dn,
+                        {k: [(ldap3.MODIFY_REPLACE, v)] for k, v in attributes.items()},
+                    )
+
+                    if not modified.success:
+                        message = modified.metadata.get("message")
+                        logger.error(f"Could not modify {dn}: {message}")
 
 
 class ThreatTasks:

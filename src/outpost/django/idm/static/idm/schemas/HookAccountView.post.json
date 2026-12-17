@@ -6,9 +6,14 @@
         "username": {
             "type": "string",
             "minLength": 1
-        }
+        },
+        "usergroup": {
+            "type": "string",
+	    "enum": ["B", "ST", "E", "NW", "R"]
+	}
     },
     "required": [
-        "username"
+        "username",
+        "usergroup"
     ]
 }
