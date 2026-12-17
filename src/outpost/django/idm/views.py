@@ -6,7 +6,7 @@ import fastjsonschema
 import umsgpack
 import zmq
 from django.contrib.staticfiles import finders
-from django.core.exceptions import BadRequest, ImproperlyConfigured
+from django.core.exceptions import ImproperlyConfigured, PermissionDenied, BadRequest
 from django.utils.translation import gettext as _
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
@@ -104,6 +104,10 @@ class HookAccountView(APIView):
 
     def initial(self, request, *args, **kwargs):
         super().initial(request, *args, **kwargs)
+
+        if not request.user.has_perm("global_permissions.idm_hooks_account"):
+            raise PermissionDenied("No permission to trigger hook")
+
         validator = self.validators.get(request.method.lower())
         if not validator:
             raise BadRequest("Method not supported")
