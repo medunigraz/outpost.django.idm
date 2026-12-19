@@ -347,9 +347,8 @@ class IDMTasks:
                 logger.warning(f"Could not find entry for user {username}")
                 raise task.retry()
 
-            dn = entry.get("dn")
-
             for entry in result.entries:
+                dn = entry.get("dn")
                 if attributes == entry.get("attributes"):
                     logger.debug(
                         f"User {dn} already has the required attribute values set"
